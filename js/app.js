@@ -168,9 +168,10 @@ async function updatePreview(it, immediate) {
     const w = $('#beforeC').clientWidth; const a = $('#afterC'); a.style.width = w + 'px'; a.style.height = 'auto';
     // dim info
     let td;
-    if (it.settings.engine === 'ai') { const cap = it.settings.aiSize; const lo = Math.max(it.src.width, it.src.height);
+    if (it.settings.engine === 'ai') { const sc = hasWebGPU() ? 4 : 2; const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 640);
+      const lo = Math.max(it.src.width, it.src.height);
       const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
-      td = { w: bw * 4, h: bh * 4 }; }
+      td = { w: bw * sc, h: bh * sc }; }
     else td = targetDims(it.src.width, it.src.height, it.settings.scale, it.settings.maxEdge);
     $('#dimInfo').textContent = `${it.src.width}×${it.src.height}  →  ~${td.w}×${td.h}`;
     status(it);
@@ -193,7 +194,7 @@ function renderDeck(it) {
   const scaleControl = ai
     ? `<div class="group"><h3>AI detail size</h3><div class="chips" id="aiSizeChips">
         ${[['768', 'Fast'], ['1024', 'Balanced'], ['1536', 'HD']].map(([v, lbl]) => `<button class="chip${s.aiSize == v ? ' on' : ''}" data-v="${v}">${lbl}<br><span style="font-size:10px;font-weight:500;opacity:.7">${v}px</span></button>`).join('')}
-      </div><div class="note" style="margin-top:8px">Bigger = more detail but slower. Output is 4× this size.</div></div>`
+      </div><div class="note" style="margin-top:8px">Bigger = more detail but slower. On a phone, keep it on <b>Fast</b>.</div></div>`
     : `<div class="group"><h3>Output scale</h3><div class="chips" id="scaleChips">
         ${[1, 2, 3, 4].map(n => `<button class="chip${s.scale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
       </div><div style="display:flex;align-items:center;gap:9px;margin-top:10px;font-size:12.5px;color:var(--muted)"><button class="chip" id="k8" style="flex:0 0 auto;width:auto;padding:6px 12px;${s.k8 ? 'border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)' : ''}">8K</button><span>Allow up to 8K (slower)</span></div></div>`;
@@ -205,7 +206,7 @@ function renderDeck(it) {
     </div>
     ${ai ? `<div class="ai-note" style="margin-top:10px">${hasWebGPU()
         ? 'Runs a real super-resolution model <b>in your browser</b> on your GPU. First run downloads it once (~a minute). Best on faces, text and distant subjects.'
-        : '⚠️ <b>No GPU on this device.</b> AI Restore is memory-heavy — on phones and in-app browsers it can be slow or crash. For real results, open Clearly on a <b>computer in Chrome or Edge</b>. Here, use <b>Instant Enhance</b> or keep AI size on <b>Fast</b>.'}</div>` : ''}
+        : '📱 <b>Phone mode.</b> AI Restore will load a smaller <b>Lite</b> model that a phone can sometimes handle (it may still be slow, or fail on stricter phones like iPhones). For full-strength restoration, open Clearly on a <b>computer in Chrome or Edge</b>. The reliable phone choice is <b>Instant Enhance</b> — keep AI size on <b>Fast</b>.'}</div>` : ''}
     </div>
     ${scaleControl}
     <div class="group"><h3>${ai ? 'Finishing (applied after AI)' : 'Fine tune'}</h3>
@@ -281,8 +282,8 @@ async function render(it) {
 }
 async function renderAI(it) {
   const ai = await getAI();
-  const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 512);
-  if (!hasWebGPU()) toast('No GPU here — running a lighter AI pass. Full quality needs Chrome/Edge on a computer.');
+  const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 640);
+  if (!hasWebGPU()) toast('Phone mode — loading the Lite AI model. Full quality needs Chrome/Edge on a computer.');
   if (!ai.isModelLoaded()) {
     setChip('<span class="spin"></span> Downloading AI model…'); setProg(0.02);
     await ai.loadModel((frac) => { setChip(`<span class="spin"></span> Downloading AI model… ${Math.round(frac * 100)}%`); setProg(0.02 + frac * 0.2); });
