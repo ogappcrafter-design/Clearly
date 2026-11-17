@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clearly — AI Photo Restorer &amp; Upscaler</title>
+<meta name="description" content="Clearly restores and upscales blurry, pixelated and low-res photos to 4K using real AI — right in your browser, unlimited, nothing uploaded.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<!-- ===================== SPLASH ===================== -->
+<div id="splash">
+  <canvas id="sparks"></canvas>
+  <svg class="wordmark" viewBox="0 0 640 150" role="img" aria-label="Clearly">
+    <defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#7ef0ff"/><stop offset=".5" stop-color="#36c6ff"/><stop offset="1" stop-color="#6a7bff"/>
+      </linearGradient>
+      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#b98bff"/><stop offset="1" stop-color="#36c6ff"/>
+      </linearGradient>
+    </defs>
+    <text x="320" y="96" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="104" letter-spacing="-4" fill="url(#g1)">Clearly</text>
+    <rect class="sheen" x="150" y="116" width="340" height="3" rx="1.5" fill="url(#g2)"/>
+  </svg>
+  <p class="tagline"><b>Real AI photo restoration, in your browser.</b> Rebuild detail in blurry, pixelated and low-res shots &mdash; upscale to 4K, batch as many as you want, nothing ever uploaded.</p>
+  <button class="enter" id="enterBtn">Open Clearly
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+  </button>
+  <div class="splash-foot">RUNS ON YOUR DEVICE · NO LIMITS · NO SIGN-UP · PRIVATE</div>
+</div>
+
+<!-- ===================== APP ===================== -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="dot"></span>Clearly</div>
+    <div class="top-actions">
+      <span class="devbadge" id="devBadge" title="AI acceleration status"></span>
+      <button class="btn ghost" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Add photos</button>
+      <button class="btn" id="downloadAllBtn" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Download all</button>
+      <button class="icon-btn" id="themeBtn" title="Toggle light / dark" aria-label="Toggle theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- RAIL -->
+    <aside class="rail">
+      <div class="rail-head"><span>Batch</span><span class="count" id="railCount">0</span></div>
+      <div class="rail-list" id="railList"></div>
+      <button class="rail-add" id="railAdd">+ Add more photos</button>
+    </aside>
+
+    <!-- VIEWER -->
+    <section class="viewer">
+      <div class="viewer-inner" id="viewerInner">
+        <div class="dropzone" id="dropzone">
+          <div class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="30" height="30"><path d="M21 15V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4M17 18l2 2 4-4"/></svg></div>
+          <h2>Drop your photos here</h2>
+          <p>Blurry, pixelated, grainy or just too small. Add as many as you like &mdash; everything runs on your own device, so there's no upload and no limit.</p>
+          <button class="btn primary" id="pickBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M12 3v12m-4-4 4 4 4-4"/></svg>Choose photos</button>
+          <div class="hint">JPG · PNG · WEBP</div>
+        </div>
+      </div>
+      <div class="viewer-foot" id="viewerFoot" hidden>
+        <span class="statuschip" id="statusChip"></span>
+        <div class="progwrap" id="progWrap" hidden><i id="progBar"></i></div>
+        <div class="spacer"></div>
+        <span id="dimInfo"></span>
+      </div>
+    </section>
+
+    <!-- DECK -->
+    <aside class="deck">
+      <div class="deck-in" id="deckIn">
+        <div class="empty-deck">Add a photo to unlock the restoration controls.</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" multiple hidden>
+<div class="toast" id="toast"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
