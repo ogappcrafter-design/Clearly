@@ -34,6 +34,22 @@ saturation with an instant before/after preview, batch unlimited photos, and **c
 - For multi-threaded WASM speed, cross-origin isolation headers would be needed; they're left off
   to keep cross-origin model loading robust. WebGPU (the fast path) doesn't need them.
 
+## Max Quality (cloud) engine
+
+The **Max Quality** engine runs top-tier models (Real-ESRGAN + GFPGAN face restoration)
+on a cloud GPU via [Replicate](https://replicate.com), so it delivers full quality on **any
+device, including phones**. It's served by three zero-config serverless functions in `/api`
+(`restore`, `status`, `proxy`).
+
+To enable it, set one environment variable on the deployment:
+
+- `REPLICATE_API_TOKEN` — a token from [replicate.com/account/api-tokens](https://replicate.com/account/api-tokens)
+
+On Vercel: Project → Settings → Environment Variables → add `REPLICATE_API_TOKEN` → redeploy.
+Until it's set, the Max Quality engine shows an in-app setup card; the free in-browser **AI
+Restore** and **Instant Enhance** engines work without any key. Cost is roughly 1–2¢ per photo,
+billed to the token owner's Replicate account.
+
 ## Develop / run
 
 Pure static — no build step.

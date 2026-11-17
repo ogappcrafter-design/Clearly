@@ -56,7 +56,7 @@ const PRESETS = {
   max: { label: 'Max Detail', desc: 'push everything', scale: 4, denoise: 4, sharpen: 150, clarity: 45, brightness: 0, contrast: 8, saturation: 8 },
   gentle: { label: 'Gentle Lift', desc: 'subtle cleanup', scale: 2, denoise: 8, sharpen: 45, clarity: 14, brightness: 0, contrast: 4, saturation: 4 },
 };
-const DEF = { engine: 'ai', scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 8, sharpen: 30, clarity: 15, brightness: 0, contrast: 4, saturation: 4, preset: null, k8: false };
+const DEF = { engine: 'cloud', cloudScale: 4, faceEnhance: true, scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 0, sharpen: 0, clarity: 0, brightness: 0, contrast: 0, saturation: 0, preset: null, k8: false };
 
 let items = [], activeId = null, uid = 1, busy = false;
 
@@ -75,7 +75,7 @@ function loadFiles(files) {
       src.getContext('2d').drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
       const it = { id: uid++, name: file.name.replace(/\.[^.]+$/, ''), src, proxy: makeProxy(src), thumb: makeThumb(src),
-        settings: { ...DEF, engine: hasWebGPU() ? 'ai' : 'fx' }, resultBlob: null, resultURL: null, resultDim: null, resultKind: null, status: 'ready' };
+        settings: { ...DEF }, resultBlob: null, resultURL: null, resultDim: null, resultKind: null, status: 'ready' };
       items.push(it); renderRail();
       if (activeId === null) setActive(it.id);
       updateDownloadAll();
@@ -104,7 +104,7 @@ function renderRail() {
     const d = document.createElement('div'); d.className = 'thumb' + (it.id === activeId ? ' active' : ''); d.dataset.id = it.id;
     let badge = '';
     if (it.status === 'busy') badge = '<span class="badge busy">…</span>';
-    else if (it.status === 'done') badge = it.resultKind === 'ai' ? '<span class="badge ai">AI ✓</span>' : '<span class="badge done">✓</span>';
+    else if (it.status === 'done') badge = (it.resultKind === 'ai' || it.resultKind === 'cloud') ? `<span class="badge ai">${it.resultKind === 'cloud' ? 'HQ ✓' : 'AI ✓'}</span>` : '<span class="badge done">✓</span>';
     d.innerHTML = `<img src="${it.thumb}" alt="">${badge}<button class="rm" title="Remove" aria-label="Remove">✕</button>`;
     d.addEventListener('click', e => { if (e.target.classList.contains('rm')) return; setActive(it.id); });
     d.querySelector('.rm').addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
@@ -168,7 +168,10 @@ async function updatePreview(it, immediate) {
     const w = $('#beforeC').clientWidth; const a = $('#afterC'); a.style.width = w + 'px'; a.style.height = 'auto';
     // dim info
     let td;
-    if (it.settings.engine === 'ai') { const sc = hasWebGPU() ? 4 : 2; const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 640);
+    if (it.settings.engine === 'cloud') { const cap = 1280, sc = it.settings.cloudScale || 4; const lo = Math.max(it.src.width, it.src.height);
+      const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
+      td = { w: bw * sc, h: bh * sc }; }
+    else if (it.settings.engine === 'ai') { const sc = hasWebGPU() ? 4 : 2; const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 640);
       const lo = Math.max(it.src.width, it.src.height);
       const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
       td = { w: bw * sc, h: bh * sc }; }
@@ -181,7 +184,7 @@ async function updatePreview(it, immediate) {
 function status(it) {
   const chip = $('#statusChip'); if (!chip) return;
   if (it.status === 'busy') chip.innerHTML = '<span class="spin"></span> Working…';
-  else if (it.status === 'done') chip.innerHTML = `<span style="color:var(--good)">●</span> ${it.resultKind === 'ai' ? 'AI restore' : 'Enhanced'} ready`;
+  else if (it.status === 'done') chip.innerHTML = `<span style="color:var(--good)">●</span> ${it.resultKind === 'cloud' ? 'Max-quality restore' : it.resultKind === 'ai' ? 'AI restore' : 'Enhanced'} ready`;
   else chip.innerHTML = '<span style="color:var(--accent)">●</span> Live preview';
 }
 
@@ -190,26 +193,34 @@ function sl(key, label, min, max, val) {
   return `<div class="slider"><div class="lab"><b>${label}</b><span class="v" id="v_${key}">${val}</span></div><input type="range" id="s_${key}" min="${min}" max="${max}" value="${val}"></div>`;
 }
 function renderDeck(it) {
-  const s = it.settings, ai = s.engine === 'ai';
-  const scaleControl = ai
-    ? `<div class="group"><h3>AI detail size</h3><div class="chips" id="aiSizeChips">
+  const s = it.settings;
+  const cloud = s.engine === 'cloud', ai = s.engine === 'ai';
+  let scaleControl;
+  if (cloud) scaleControl = `<div class="group"><h3>Upscale</h3><div class="chips" id="cloudScaleChips">
+        ${[2, 4].map(n => `<button class="chip${s.cloudScale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
+      </div>
+      <div class="toggle-row" style="margin-top:12px"><button class="sw${s.faceEnhance ? ' on' : ''}" id="faceSw" aria-label="Face enhancement"><i></i></button><span>Face enhancement <b style="color:var(--fg)">(GFPGAN)</b> — rebuilds blurry faces</span></div></div>`;
+  else if (ai) scaleControl = `<div class="group"><h3>AI detail size</h3><div class="chips" id="aiSizeChips">
         ${[['768', 'Fast'], ['1024', 'Balanced'], ['1536', 'HD']].map(([v, lbl]) => `<button class="chip${s.aiSize == v ? ' on' : ''}" data-v="${v}">${lbl}<br><span style="font-size:10px;font-weight:500;opacity:.7">${v}px</span></button>`).join('')}
-      </div><div class="note" style="margin-top:8px">Bigger = more detail but slower. On a phone, keep it on <b>Fast</b>.</div></div>`
-    : `<div class="group"><h3>Output scale</h3><div class="chips" id="scaleChips">
+      </div><div class="note" style="margin-top:8px">Bigger = more detail but slower. On a phone, keep it on <b>Fast</b>.</div></div>`;
+  else scaleControl = `<div class="group"><h3>Output scale</h3><div class="chips" id="scaleChips">
         ${[1, 2, 3, 4].map(n => `<button class="chip${s.scale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
       </div><div style="display:flex;align-items:center;gap:9px;margin-top:10px;font-size:12.5px;color:var(--muted)"><button class="chip" id="k8" style="flex:0 0 auto;width:auto;padding:6px 12px;${s.k8 ? 'border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)' : ''}">8K</button><span>Allow up to 8K (slower)</span></div></div>`;
 
+  const finishHdr = cloud ? 'Finishing (optional)' : ai ? 'Finishing (after AI)' : 'Fine tune';
   $('#deckIn').innerHTML = `
-    <div class="group"><h3>Engine</h3><div class="engine-sw" id="engineSw">
-      <button class="${ai ? 'on ai' : ''}" data-e="ai" >AI Restore<small>rebuilds real detail</small></button>
-      <button class="${ai ? '' : 'on'}" data-e="fx">Instant Enhance<small>fast · no download</small></button>
+    <div class="group"><h3>Engine</h3><div class="engine-sw stack" id="engineSw">
+      <button class="${cloud ? 'on ai' : ''}" data-e="cloud">✦ Max Quality <span class="ebadge">CLOUD</span><small>pro models · any device · full quality</small></button>
+      <button class="${ai ? 'on ai' : ''}" data-e="ai">AI Restore <span style="opacity:.6">(browser)</span><small>free · best on a computer</small></button>
+      <button class="${(!cloud && !ai) ? 'on' : ''}" data-e="fx">Instant Enhance<small>free · fast · on-device</small></button>
     </div>
+    ${cloud ? `<div class="ai-note" style="margin-top:10px">Runs <b>Real-ESRGAN + GFPGAN</b> on a cloud GPU — the real "rebuild the detail" models, at <b>full quality on any phone</b>. One-time key setup (about 1–2¢ per photo). Tap <b>Restore</b> and it walks you through it.</div>` : ''}
     ${ai ? `<div class="ai-note" style="margin-top:10px">${hasWebGPU()
-        ? 'Runs a real super-resolution model <b>in your browser</b> on your GPU. First run downloads it once (~a minute). Best on faces, text and distant subjects.'
-        : '📱 <b>Phone mode.</b> AI Restore will load a smaller <b>Lite</b> model that a phone can sometimes handle (it may still be slow, or fail on stricter phones like iPhones). For full-strength restoration, open Clearly on a <b>computer in Chrome or Edge</b>. The reliable phone choice is <b>Instant Enhance</b> — keep AI size on <b>Fast</b>.'}</div>` : ''}
+        ? 'Runs a real model <b>in your browser</b> on your GPU. Free, private, no key, no upload. First run downloads it once.'
+        : '📱 <b>Phone mode.</b> The in-browser AI is too heavy for most phones. Use <b>Max Quality (Cloud)</b> for full quality on your phone, or <b>Instant Enhance</b> for a fast free pass.'}</div>` : ''}
     </div>
     ${scaleControl}
-    <div class="group"><h3>${ai ? 'Finishing (applied after AI)' : 'Fine tune'}</h3>
+    <div class="group"><h3>${finishHdr}</h3>
       ${sl('denoise', 'De-noise / smooth', 0, 40, s.denoise)}
       ${sl('sharpen', 'Sharpen', 0, 200, s.sharpen)}
       ${sl('clarity', 'Clarity', 0, 80, s.clarity)}
@@ -217,29 +228,34 @@ function renderDeck(it) {
       ${sl('brightness', 'Brightness', -50, 50, s.brightness)}
       ${sl('saturation', 'Saturation', -50, 60, s.saturation)}
     </div>
-    ${!ai ? `<div class="group"><h3>Quick presets</h3><div class="presets" id="presets">
+    ${(!cloud && !ai) ? `<div class="group"><h3>Quick presets</h3><div class="presets" id="presets">
       ${Object.entries(PRESETS).map(([k, p]) => `<button class="preset${s.preset === k ? ' on' : ''}" data-p="${k}">${p.label}<small>${p.desc}</small></button>`).join('')}
     </div></div>` : ''}
     <div class="deck-actions">
-      <button class="btn ${ai ? 'violet' : 'primary'}" id="runBtn">${ai ? '✨ Restore with AI' : '⚡ Render enhancement'}</button>
+      <button class="btn ${(cloud || ai) ? 'violet' : 'primary'}" id="runBtn">${cloud ? '✦ Restore — Max Quality' : ai ? '✨ Restore with AI' : '⚡ Render enhancement'}</button>
       <div class="mini">
         <button class="btn" id="chainBtn" ${it.resultBlob ? '' : 'disabled'} title="Feed the result back in as the new source">↻ Result as source</button>
         <button class="btn" id="applyAll">Apply to all</button>
       </div>
-      <div class="note">Tune with the sliders (live preview updates instantly), then render for the full-resolution result you can download.</div>
+      <div class="note">${cloud ? 'Your photo is sent to a cloud GPU, restored at full quality, and returned to download.' : 'Tune with the sliders (live preview updates instantly), then render the full-resolution result.'}</div>
     </div>`;
 
   // engine switch
   $('#engineSw').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
     if (s.engine === b.dataset.e) return; s.engine = b.dataset.e;
-    if (s.engine === 'ai') { s.denoise = 8; s.sharpen = 30; s.clarity = 15; }
     renderDeck(it); updatePreview(it, false);
   }));
-  // scale / ai-size
-  if (ai) $('#aiSizeChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
-    s.aiSize = +b.dataset.v; $('#aiSizeChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
-  }));
-  else {
+  // per-engine controls
+  if (cloud) {
+    $('#cloudScaleChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+      s.cloudScale = +b.dataset.s; $('#cloudScaleChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
+    }));
+    $('#faceSw').addEventListener('click', () => { s.faceEnhance = !s.faceEnhance; $('#faceSw').classList.toggle('on', s.faceEnhance); });
+  } else if (ai) {
+    $('#aiSizeChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+      s.aiSize = +b.dataset.v; $('#aiSizeChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
+    }));
+  } else {
     $('#scaleChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
       s.scale = +b.dataset.s; s.preset = null; $('#scaleChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
     }));
@@ -270,13 +286,17 @@ async function render(it) {
   if (busy) return; busy = true; it.status = 'busy'; renderRail(); setBtns(true);
   try {
     let out;
-    if (it.settings.engine === 'ai') out = await renderAI(it);
+    if (it.settings.engine === 'cloud') out = await renderCloud(it);
+    else if (it.settings.engine === 'ai') out = await renderAI(it);
     else out = await processClassical(it.src, it.settings, (label, p) => { setChip(`<span class="spin"></span> ${label}…`); setProg(p); });
     await storeResult(it, out, it.settings.engine);
     toast('Rendered ' + it.resultDim.w + '×' + it.resultDim.h);
   } catch (e) {
     console.error(e); it.status = 'ready';
-    toast(it.settings.engine === 'ai' ? 'AI failed: ' + (e && e.message ? e.message : 'see console') : 'Render failed — try a lower scale');
+    if (e && e.message === '__setup__') { /* setup card is already shown */ }
+    else if (it.settings.engine === 'cloud') toast('Cloud restore failed: ' + (e && e.message || 'see console'));
+    else if (it.settings.engine === 'ai') toast('AI failed: ' + (e && e.message || 'see console'));
+    else toast('Render failed — try a lower scale');
   }
   busy = false; setBtns(false); const w = $('#progWrap'); if (w) w.hidden = true; renderRail(); status(it); updateDownloadAll();
 }
@@ -297,6 +317,54 @@ async function renderAI(it) {
   }
   return out;
 }
+async function renderCloud(it) {
+  const cloud = await import('./cloud.js');
+  setChip('<span class="spin"></span> Sending to cloud…'); setProg(0.08);
+  let url;
+  try {
+    url = await cloud.cloudRestore(it.src, {
+      scale: it.settings.cloudScale || 4,
+      face_enhance: it.settings.faceEnhance !== false,
+      onStatus: st => {
+        const label = st === 'processing' ? 'restoring on GPU' : st === 'starting' ? 'warming up GPU' : st;
+        setChip(`<span class="spin"></span> Cloud AI: ${label}…`);
+        setProg(st === 'processing' ? 0.55 : st === 'starting' ? 0.22 : 0.4);
+      },
+    });
+  } catch (e) {
+    if (e && e.message === 'NOT_CONFIGURED') { showCloudSetup(it); throw new Error('__setup__'); }
+    throw e;
+  }
+  setProg(0.85);
+  let canvas = await urlToCanvas(url);
+  const fin = finishingOf(it.settings);
+  if (fin.denoise || fin.sharpen || fin.clarity || fin.brightness || fin.contrast || fin.saturation) {
+    setChip('<span class="spin"></span> Finishing…'); canvas = await finishPass(canvas, fin, null);
+  }
+  return canvas;
+}
+function urlToCanvas(url) {
+  return new Promise((res, rej) => {
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); res(c); };
+    img.onerror = () => rej(new Error('image_load_failed'));
+    img.src = url;
+  });
+}
+function showCloudSetup(it) {
+  const slot = $('#resultSlot'); if (!slot || activeId !== it.id) return;
+  slot.innerHTML = `<div class="result"><div class="rhead">⚙️ One-time setup — switch on Max Quality</div>
+    <div style="padding:14px 16px;font-size:13px;line-height:1.65;color:var(--muted)">
+      Max Quality runs on a cloud GPU, so it needs an API key. It's <b>yours</b> — your photos aren't shared, and the bill (about 1–2¢ a photo) is on your own account. ~3 minutes:
+      <ol style="margin:12px 0 0;padding-left:20px;color:var(--fg)">
+        <li>Make a free account at <b>replicate.com</b> and add a few dollars of credit (hundreds of photos).</li>
+        <li>Copy your token from <b>replicate.com/account/api-tokens</b>.</li>
+        <li>In <b>Vercel → the “clearly” project → Settings → Environment Variables</b>, add &nbsp;<code>REPLICATE_API_TOKEN</code>&nbsp; = your token, and Save.</li>
+        <li>Redeploy (Vercel → Deployments → ⋯ → Redeploy), then reload this page.</li>
+      </ol>
+      <div style="margin-top:12px;color:var(--fg)">Not ready? <b>Instant Enhance</b> works free right now, and the free online tools I gave you also do full-quality AI.</div>
+    </div></div>`;
+}
 function storeResult(it, canvas, kind) {
   return new Promise(res => {
     canvas.toBlob(blob => {
@@ -310,7 +378,7 @@ function storeResult(it, canvas, kind) {
 }
 function showResult(it) {
   const slot = $('#resultSlot'); if (!slot || activeId !== it.id) return;
-  const pill = it.resultKind === 'ai' ? '<span class="pill ai">AI restored</span>' : '<span class="pill fx">Enhanced</span>';
+  const pill = it.resultKind === 'cloud' ? '<span class="pill ai">Max quality</span>' : it.resultKind === 'ai' ? '<span class="pill ai">AI restored</span>' : '<span class="pill fx">Enhanced</span>';
   slot.innerHTML = `<div class="result">
     <div class="rhead">Full-resolution result <span class="dim">· ${it.resultDim.w}×${it.resultDim.h}px</span>${pill}</div>
     <img src="${it.resultURL}" alt="Result">
