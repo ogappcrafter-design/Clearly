@@ -56,7 +56,7 @@ const PRESETS = {
   max: { label: 'Max Detail', desc: 'push everything', scale: 4, denoise: 4, sharpen: 150, clarity: 45, brightness: 0, contrast: 8, saturation: 8 },
   gentle: { label: 'Gentle Lift', desc: 'subtle cleanup', scale: 2, denoise: 8, sharpen: 45, clarity: 14, brightness: 0, contrast: 4, saturation: 4 },
 };
-const DEF = { engine: 'cloud', cloudScale: 4, faceEnhance: true, scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 0, sharpen: 0, clarity: 0, brightness: 0, contrast: 0, saturation: 0, preset: null, k8: false };
+const DEF = { engine: 'hf', hfScale: 2, hfSpace: '', cloudScale: 4, faceEnhance: true, scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 0, sharpen: 0, clarity: 0, brightness: 0, contrast: 0, saturation: 0, preset: null, k8: false };
 
 let items = [], activeId = null, uid = 1, busy = false;
 
@@ -104,7 +104,7 @@ function renderRail() {
     const d = document.createElement('div'); d.className = 'thumb' + (it.id === activeId ? ' active' : ''); d.dataset.id = it.id;
     let badge = '';
     if (it.status === 'busy') badge = '<span class="badge busy">…</span>';
-    else if (it.status === 'done') badge = (it.resultKind === 'ai' || it.resultKind === 'cloud') ? `<span class="badge ai">${it.resultKind === 'cloud' ? 'HQ ✓' : 'AI ✓'}</span>` : '<span class="badge done">✓</span>';
+    else if (it.status === 'done') badge = (it.resultKind === 'ai' || it.resultKind === 'cloud' || it.resultKind === 'hf') ? `<span class="badge ai">${(it.resultKind === 'cloud' || it.resultKind === 'hf') ? 'HQ ✓' : 'AI ✓'}</span>` : '<span class="badge done">✓</span>';
     d.innerHTML = `<img src="${it.thumb}" alt="">${badge}<button class="rm" title="Remove" aria-label="Remove">✕</button>`;
     d.addEventListener('click', e => { if (e.target.classList.contains('rm')) return; setActive(it.id); });
     d.querySelector('.rm').addEventListener('click', e => { e.stopPropagation(); removeItem(it.id); });
@@ -168,7 +168,10 @@ async function updatePreview(it, immediate) {
     const w = $('#beforeC').clientWidth; const a = $('#afterC'); a.style.width = w + 'px'; a.style.height = 'auto';
     // dim info
     let td;
-    if (it.settings.engine === 'cloud') { const cap = 1280, sc = it.settings.cloudScale || 4; const lo = Math.max(it.src.width, it.src.height);
+    if (it.settings.engine === 'hf') { const cap = 1024, sc = it.settings.hfScale || 2; const lo = Math.max(it.src.width, it.src.height);
+      const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
+      td = { w: bw * sc, h: bh * sc }; }
+    else if (it.settings.engine === 'cloud') { const cap = 1280, sc = it.settings.cloudScale || 4; const lo = Math.max(it.src.width, it.src.height);
       const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
       td = { w: bw * sc, h: bh * sc }; }
     else if (it.settings.engine === 'ai') { const sc = hasWebGPU() ? 4 : 2; const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 640);
@@ -184,7 +187,7 @@ async function updatePreview(it, immediate) {
 function status(it) {
   const chip = $('#statusChip'); if (!chip) return;
   if (it.status === 'busy') chip.innerHTML = '<span class="spin"></span> Working…';
-  else if (it.status === 'done') chip.innerHTML = `<span style="color:var(--good)">●</span> ${it.resultKind === 'cloud' ? 'Max-quality restore' : it.resultKind === 'ai' ? 'AI restore' : 'Enhanced'} ready`;
+  else if (it.status === 'done') chip.innerHTML = `<span style="color:var(--good)">●</span> ${(it.resultKind === 'cloud' || it.resultKind === 'hf') ? 'Full-quality restore' : it.resultKind === 'ai' ? 'AI restore' : 'Enhanced'} ready`;
   else chip.innerHTML = '<span style="color:var(--accent)">●</span> Live preview';
 }
 
@@ -194,9 +197,14 @@ function sl(key, label, min, max, val) {
 }
 function renderDeck(it) {
   const s = it.settings;
-  const cloud = s.engine === 'cloud', ai = s.engine === 'ai';
+  const hf = s.engine === 'hf', cloud = s.engine === 'cloud', ai = s.engine === 'ai';
   let scaleControl;
-  if (cloud) scaleControl = `<div class="group"><h3>Upscale</h3><div class="chips" id="cloudScaleChips">
+  if (hf) scaleControl = `<div class="group"><h3>Upscale</h3><div class="chips" id="hfScaleChips">
+        ${[2, 4].map(n => `<button class="chip${s.hfScale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
+      </div>
+      <div style="margin-top:12px"><label class="note" style="display:block;margin-bottom:5px">Hugging Face Space (advanced — use your own clone for reliability)</label>
+      <input type="text" id="hfSpaceInput" value="${s.hfSpace || ''}" placeholder="leonelhs/GFPGAN" style="width:100%;padding:9px 11px;border:1px solid var(--line2);border-radius:9px;background:var(--panel);color:var(--fg);font-size:12.5px"></div></div>`;
+  else if (cloud) scaleControl = `<div class="group"><h3>Upscale</h3><div class="chips" id="cloudScaleChips">
         ${[2, 4].map(n => `<button class="chip${s.cloudScale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
       </div>
       <div class="toggle-row" style="margin-top:12px"><button class="sw${s.faceEnhance ? ' on' : ''}" id="faceSw" aria-label="Face enhancement"><i></i></button><span>Face enhancement <b style="color:var(--fg)">(GFPGAN)</b> — rebuilds blurry faces</span></div></div>`;
@@ -207,17 +215,19 @@ function renderDeck(it) {
         ${[1, 2, 3, 4].map(n => `<button class="chip${s.scale === n ? ' on' : ''}" data-s="${n}">${n}×</button>`).join('')}
       </div><div style="display:flex;align-items:center;gap:9px;margin-top:10px;font-size:12.5px;color:var(--muted)"><button class="chip" id="k8" style="flex:0 0 auto;width:auto;padding:6px 12px;${s.k8 ? 'border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)' : ''}">8K</button><span>Allow up to 8K (slower)</span></div></div>`;
 
-  const finishHdr = cloud ? 'Finishing (optional)' : ai ? 'Finishing (after AI)' : 'Fine tune';
+  const finishHdr = (hf || cloud) ? 'Finishing (optional)' : ai ? 'Finishing (after AI)' : 'Fine tune';
   $('#deckIn').innerHTML = `
     <div class="group"><h3>Engine</h3><div class="engine-sw stack" id="engineSw">
-      <button class="${cloud ? 'on ai' : ''}" data-e="cloud">✦ Max Quality <span class="ebadge">CLOUD</span><small>pro models · any device · full quality</small></button>
+      <button class="${hf ? 'on ai' : ''}" data-e="hf">✦ Free Cloud <span class="ebadge">FREE</span><small>pro face restore · any phone · $0</small></button>
+      <button class="${cloud ? 'on ai' : ''}" data-e="cloud">✦ Max Quality <span class="ebadge">FAST</span><small>fastest · ~1–2¢ a photo</small></button>
       <button class="${ai ? 'on ai' : ''}" data-e="ai">AI Restore <span style="opacity:.6">(browser)</span><small>free · best on a computer</small></button>
-      <button class="${(!cloud && !ai) ? 'on' : ''}" data-e="fx">Instant Enhance<small>free · fast · on-device</small></button>
+      <button class="${(!hf && !cloud && !ai) ? 'on' : ''}" data-e="fx">Instant Enhance<small>free · fast · on-device</small></button>
     </div>
-    ${cloud ? `<div class="ai-note" style="margin-top:10px">Runs <b>Real-ESRGAN + GFPGAN</b> on a cloud GPU — the real "rebuild the detail" models, at <b>full quality on any phone</b>. One-time key setup (about 1–2¢ per photo). Tap <b>Restore</b> and it walks you through it.</div>` : ''}
+    ${hf ? `<div class="ai-note" style="margin-top:10px">Runs <b>GFPGAN</b> on Hugging Face's free servers — full-quality face restoration on <b>any phone, $0, no key</b>. Slower (30–90s) and the server naps when idle, so the first photo may take ~30s to wake it. Best on <b>faces &amp; people</b>.</div>` : ''}
+    ${cloud ? `<div class="ai-note" style="margin-top:10px">Runs <b>Real-ESRGAN + GFPGAN</b> on a dedicated cloud GPU — fastest, highest quality, any device. One-time key setup (about 1–2¢ per photo). Tap <b>Restore</b> and it walks you through it.</div>` : ''}
     ${ai ? `<div class="ai-note" style="margin-top:10px">${hasWebGPU()
-        ? 'Runs a real model <b>in your browser</b> on your GPU. Free, private, no key, no upload. First run downloads it once.'
-        : '📱 <b>Phone mode.</b> The in-browser AI is too heavy for most phones. Use <b>Max Quality (Cloud)</b> for full quality on your phone, or <b>Instant Enhance</b> for a fast free pass.'}</div>` : ''}
+        ? 'Runs a real model <b>in your browser</b> on your GPU. Free, private, no upload. First run downloads it once.'
+        : '📱 <b>Phone mode.</b> The in-browser AI is too heavy for most phones. Use <b>Free Cloud</b> for full quality on your phone at $0.'}</div>` : ''}
     </div>
     ${scaleControl}
     <div class="group"><h3>${finishHdr}</h3>
@@ -232,12 +242,12 @@ function renderDeck(it) {
       ${Object.entries(PRESETS).map(([k, p]) => `<button class="preset${s.preset === k ? ' on' : ''}" data-p="${k}">${p.label}<small>${p.desc}</small></button>`).join('')}
     </div></div>` : ''}
     <div class="deck-actions">
-      <button class="btn ${(cloud || ai) ? 'violet' : 'primary'}" id="runBtn">${cloud ? '✦ Restore — Max Quality' : ai ? '✨ Restore with AI' : '⚡ Render enhancement'}</button>
+      <button class="btn ${(hf || cloud || ai) ? 'violet' : 'primary'}" id="runBtn">${hf ? '✦ Restore — Free Cloud' : cloud ? '✦ Restore — Max Quality' : ai ? '✨ Restore with AI' : '⚡ Render enhancement'}</button>
       <div class="mini">
         <button class="btn" id="chainBtn" ${it.resultBlob ? '' : 'disabled'} title="Feed the result back in as the new source">↻ Result as source</button>
         <button class="btn" id="applyAll">Apply to all</button>
       </div>
-      <div class="note">${cloud ? 'Your photo is sent to a cloud GPU, restored at full quality, and returned to download.' : 'Tune with the sliders (live preview updates instantly), then render the full-resolution result.'}</div>
+      <div class="note">${(hf || cloud) ? 'Your photo is sent to a cloud server, restored at full quality, and returned to download.' : 'Tune with the sliders (live preview updates instantly), then render the full-resolution result.'}</div>
     </div>`;
 
   // engine switch
@@ -246,7 +256,12 @@ function renderDeck(it) {
     renderDeck(it); updatePreview(it, false);
   }));
   // per-engine controls
-  if (cloud) {
+  if (hf) {
+    $('#hfScaleChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+      s.hfScale = +b.dataset.s; $('#hfScaleChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
+    }));
+    const si = $('#hfSpaceInput'); if (si) si.addEventListener('change', () => { s.hfSpace = si.value.trim(); });
+  } else if (cloud) {
     $('#cloudScaleChips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
       s.cloudScale = +b.dataset.s; $('#cloudScaleChips').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); updatePreview(it, false);
     }));
@@ -286,7 +301,8 @@ async function render(it) {
   if (busy) return; busy = true; it.status = 'busy'; renderRail(); setBtns(true);
   try {
     let out;
-    if (it.settings.engine === 'cloud') out = await renderCloud(it);
+    if (it.settings.engine === 'hf') out = await renderHF(it);
+    else if (it.settings.engine === 'cloud') out = await renderCloud(it);
     else if (it.settings.engine === 'ai') out = await renderAI(it);
     else out = await processClassical(it.src, it.settings, (label, p) => { setChip(`<span class="spin"></span> ${label}…`); setProg(p); });
     await storeResult(it, out, it.settings.engine);
@@ -294,6 +310,7 @@ async function render(it) {
   } catch (e) {
     console.error(e); it.status = 'ready';
     if (e && e.message === '__setup__') { /* setup card is already shown */ }
+    else if (it.settings.engine === 'hf') toast('Free Cloud failed: ' + (e && e.message ? e.message : 'the HF Space may be waking up — try again in a moment'));
     else if (it.settings.engine === 'cloud') toast('Cloud restore failed: ' + (e && e.message || 'see console'));
     else if (it.settings.engine === 'ai') toast('AI failed: ' + (e && e.message || 'see console'));
     else toast('Render failed — try a lower scale');
@@ -316,6 +333,26 @@ async function renderAI(it) {
     setChip('<span class="spin"></span> Finishing…'); setProg(0.93); out = await finishPass(out, fin, null);
   }
   return out;
+}
+async function renderHF(it) {
+  const hf = await import('./hfcloud.js');
+  setChip('<span class="spin"></span> Connecting to free server…'); setProg(0.08);
+  const url = await hf.hfRestore(it.src, {
+    space: it.settings.hfSpace,
+    scale: it.settings.hfScale || 2,
+    onStatus: st => {
+      const label = st === 'connecting' ? 'waking the free server (can take ~30s)' : st === 'processing' ? 'restoring on GPU' : st;
+      setChip(`<span class="spin"></span> ${label}…`);
+      setProg(st === 'processing' ? 0.55 : 0.25);
+    },
+  });
+  setProg(0.85);
+  let canvas = await urlToCanvas(url);
+  const fin = finishingOf(it.settings);
+  if (fin.denoise || fin.sharpen || fin.clarity || fin.brightness || fin.contrast || fin.saturation) {
+    setChip('<span class="spin"></span> Finishing…'); canvas = await finishPass(canvas, fin, null);
+  }
+  return canvas;
 }
 async function renderCloud(it) {
   const cloud = await import('./cloud.js');
@@ -378,7 +415,7 @@ function storeResult(it, canvas, kind) {
 }
 function showResult(it) {
   const slot = $('#resultSlot'); if (!slot || activeId !== it.id) return;
-  const pill = it.resultKind === 'cloud' ? '<span class="pill ai">Max quality</span>' : it.resultKind === 'ai' ? '<span class="pill ai">AI restored</span>' : '<span class="pill fx">Enhanced</span>';
+  const pill = (it.resultKind === 'cloud' || it.resultKind === 'hf') ? '<span class="pill ai">Restored</span>' : it.resultKind === 'ai' ? '<span class="pill ai">AI restored</span>' : '<span class="pill fx">Enhanced</span>';
   slot.innerHTML = `<div class="result">
     <div class="rhead">Full-resolution result <span class="dim">· ${it.resultDim.w}×${it.resultDim.h}px</span>${pill}</div>
     <img src="${it.resultURL}" alt="Result">

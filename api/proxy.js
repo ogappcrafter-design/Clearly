@@ -3,7 +3,7 @@
 // browser can draw it to a canvas and download it without cross-origin issues.
 // GET ?url=<replicate output url>   (only replicate hosts are allowed)
 
-const ALLOWED = /^https:\/\/(replicate\.delivery|[a-z0-9.-]+\.replicate\.(com|delivery))\//i;
+const ALLOWED = /^https:\/\/([a-z0-9.-]+\.hf\.space|huggingface\.co|replicate\.delivery|[a-z0-9.-]+\.replicate\.(com|delivery))\//i;
 
 module.exports = async (req, res) => {
   const url = req.query && req.query.url;
