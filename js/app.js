@@ -75,7 +75,7 @@ function loadFiles(files) {
       src.getContext('2d').drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
       const it = { id: uid++, name: file.name.replace(/\.[^.]+$/, ''), src, proxy: makeProxy(src), thumb: makeThumb(src),
-        settings: { ...DEF }, resultBlob: null, resultURL: null, resultDim: null, resultKind: null, status: 'ready' };
+        settings: { ...DEF, engine: hasWebGPU() ? 'ai' : 'fx' }, resultBlob: null, resultURL: null, resultDim: null, resultKind: null, status: 'ready' };
       items.push(it); renderRail();
       if (activeId === null) setActive(it.id);
       updateDownloadAll();
@@ -203,7 +203,9 @@ function renderDeck(it) {
       <button class="${ai ? 'on ai' : ''}" data-e="ai" >AI Restore<small>rebuilds real detail</small></button>
       <button class="${ai ? '' : 'on'}" data-e="fx">Instant Enhance<small>fast · no download</small></button>
     </div>
-    ${ai ? `<div class="ai-note" style="margin-top:10px">Runs a real super-resolution model <b>in your browser</b>. First run downloads it once (~a minute)${hasWebGPU() ? '' : '; <b>CPU mode is slow</b> — Chrome/Edge gives GPU speed'}. Best on faces, text and distant subjects.</div>` : ''}
+    ${ai ? `<div class="ai-note" style="margin-top:10px">${hasWebGPU()
+        ? 'Runs a real super-resolution model <b>in your browser</b> on your GPU. First run downloads it once (~a minute). Best on faces, text and distant subjects.'
+        : '⚠️ <b>No GPU on this device.</b> AI Restore is memory-heavy — on phones and in-app browsers it can be slow or crash. For real results, open Clearly on a <b>computer in Chrome or Edge</b>. Here, use <b>Instant Enhance</b> or keep AI size on <b>Fast</b>.'}</div>` : ''}
     </div>
     ${scaleControl}
     <div class="group"><h3>${ai ? 'Finishing (applied after AI)' : 'Fine tune'}</h3>
@@ -279,11 +281,13 @@ async function render(it) {
 }
 async function renderAI(it) {
   const ai = await getAI();
+  const cap = hasWebGPU() ? it.settings.aiSize : Math.min(it.settings.aiSize, 512);
+  if (!hasWebGPU()) toast('No GPU here — running a lighter AI pass. Full quality needs Chrome/Edge on a computer.');
   if (!ai.isModelLoaded()) {
     setChip('<span class="spin"></span> Downloading AI model…'); setProg(0.02);
     await ai.loadModel((frac) => { setChip(`<span class="spin"></span> Downloading AI model… ${Math.round(frac * 100)}%`); setProg(0.02 + frac * 0.2); });
   }
-  const base = ai.prepareSource(it.src, it.settings.aiSize);
+  const base = ai.prepareSource(it.src, cap);
   setChip('<span class="spin"></span> Restoring with AI…'); setProg(0.24);
   let out = await ai.upscaleAI(base, { onTile: (d, t) => { setChip(`<span class="spin"></span> Restoring… tile ${d}/${t}`); setProg(0.24 + (d / t) * 0.66); } });
   const fin = finishingOf(it.settings);

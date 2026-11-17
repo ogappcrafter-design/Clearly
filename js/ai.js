@@ -15,18 +15,27 @@ env.useBrowserCache = true;
 
 const MODEL_ID = 'Xenova/swin2SR-realworld-sr-x4-64-bsrgan-psnr';
 export const MODEL_SCALE = 4;           // this model upscales exactly 4x
-const TILE_CORE = 256;                   // input core tile
+const TILE_CORE = 192;                   // input core tile (smaller = less memory)
 const TILE_MARGIN = 16;                  // context ring (discarded on stitch)
 
-let _pipe = null, _loading = null, _device = null;
+let _pipe = null, _loading = null, _device = null, _dtype = null;
 
 export function aiDevice() {
   return (typeof navigator !== 'undefined' && navigator.gpu) ? 'webgpu' : 'wasm';
 }
 export function isModelLoaded() { return !!_pipe; }
 export function activeDevice() { return _device; }
+export function activeDtype() { return _dtype; }
 
-/* Lazy-load the model. onProgress(fraction 0..1, rawEvent). Resolves to pipeline. */
+function _tryPipeline(device, dtype, prog) {
+  // Run WASM inference off the main thread so a heavy pass can't freeze/crash the page.
+  if (device === 'wasm') { try { env.backends.onnx.wasm.proxy = true; } catch (_) {} }
+  return pipeline('image-to-image', MODEL_ID, { device, dtype, progress_callback: prog });
+}
+
+/* Lazy-load the model with a device/precision fallback ladder, so a weaker
+   machine gets a lighter (quantized) model instead of a hard crash.
+   onProgress(fraction 0..1, rawEvent). Resolves to the pipeline. */
 export async function loadModel(onProgress) {
   if (_pipe) return _pipe;
   if (_loading) return _loading;
@@ -36,18 +45,21 @@ export async function loadModel(onProgress) {
     if (p.status === 'progress' && p.total) onProgress(Math.min(1, p.loaded / p.total), p);
     else if (p.status === 'ready' || p.status === 'done') onProgress(1, p);
   };
+  const attempts = _device === 'webgpu'
+    ? [['webgpu', 'fp32'], ['webgpu', 'fp16'], ['wasm', 'q8'], ['wasm', 'fp32']]
+    : [['wasm', 'q8'], ['wasm', 'fp32']];
   _loading = (async () => {
-    try {
-      _pipe = await pipeline('image-to-image', MODEL_ID, { device: _device, dtype: 'fp32', progress_callback: prog });
-    } catch (e) {
-      // WebGPU init can fail on some drivers — fall back to WASM once.
-      if (_device === 'webgpu') {
-        console.warn('[Clearly] WebGPU init failed, falling back to WASM:', e);
-        _device = 'wasm';
-        _pipe = await pipeline('image-to-image', MODEL_ID, { device: 'wasm', dtype: 'fp32', progress_callback: prog });
-      } else { _loading = null; throw e; }
+    let lastErr;
+    for (const [dev, dt] of attempts) {
+      try {
+        _pipe = await _tryPipeline(dev, dt, prog);
+        _device = dev; _dtype = dt;
+        console.log(`[Clearly] AI model loaded on ${dev} (${dt})`);
+        return _pipe;
+      } catch (e) { lastErr = e; console.warn(`[Clearly] model load failed on ${dev}/${dt}:`, e); }
     }
-    return _pipe;
+    _loading = null;
+    throw lastErr || new Error('AI model failed to load');
   })();
   return _loading;
 }
