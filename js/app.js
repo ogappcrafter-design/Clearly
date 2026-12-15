@@ -56,7 +56,7 @@ const PRESETS = {
   max: { label: 'Max Detail', desc: 'push everything', scale: 4, denoise: 4, sharpen: 150, clarity: 45, brightness: 0, contrast: 8, saturation: 8 },
   gentle: { label: 'Gentle Lift', desc: 'subtle cleanup', scale: 2, denoise: 8, sharpen: 45, clarity: 14, brightness: 0, contrast: 4, saturation: 4 },
 };
-const DEF = { engine: 'hf', hfScale: 2, hfSpace: '', cloudScale: 4, faceEnhance: true, scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 0, sharpen: 0, clarity: 0, brightness: 0, contrast: 0, saturation: 0, preset: null, k8: false };
+const DEF = { engine: 'hf', hfScale: 4, hfSpace: '', cloudScale: 4, faceEnhance: true, scale: 2, maxEdge: MAXEDGE_4K, aiSize: 1024, denoise: 6, sharpen: 72, clarity: 26, brightness: 0, contrast: 6, saturation: 4, preset: null, k8: false };
 
 let items = [], activeId = null, uid = 1, busy = false;
 
@@ -168,7 +168,7 @@ async function updatePreview(it, immediate) {
     const w = $('#beforeC').clientWidth; const a = $('#afterC'); a.style.width = w + 'px'; a.style.height = 'auto';
     // dim info
     let td;
-    if (it.settings.engine === 'hf') { const cap = 1024, sc = it.settings.hfScale || 2; const lo = Math.max(it.src.width, it.src.height);
+    if (it.settings.engine === 'hf') { const cap = 1024, sc = it.settings.hfScale || 4; const lo = Math.max(it.src.width, it.src.height);
       const bw = lo > cap ? Math.round(it.src.width * cap / lo) : it.src.width, bh = lo > cap ? Math.round(it.src.height * cap / lo) : it.src.height;
       td = { w: bw * sc, h: bh * sc }; }
     else if (it.settings.engine === 'cloud') { const cap = 1280, sc = it.settings.cloudScale || 4; const lo = Math.max(it.src.width, it.src.height);
@@ -218,12 +218,12 @@ function renderDeck(it) {
   const finishHdr = (hf || cloud) ? 'Finishing (optional)' : ai ? 'Finishing (after AI)' : 'Fine tune';
   $('#deckIn').innerHTML = `
     <div class="group"><h3>Engine</h3><div class="engine-sw stack" id="engineSw">
-      <button class="${hf ? 'on ai' : ''}" data-e="hf">✦ Free Cloud <span class="ebadge">FREE</span><small>pro face restore · any phone · $0</small></button>
+      <button class="${hf ? 'on ai' : ''}" data-e="hf">✦ Free Cloud <span class="ebadge">FREE</span><small>restore · upscale · depixelate · any phone · $0</small></button>
       <button class="${cloud ? 'on ai' : ''}" data-e="cloud">✦ Max Quality <span class="ebadge">FAST</span><small>fastest · ~1–2¢ a photo</small></button>
       <button class="${ai ? 'on ai' : ''}" data-e="ai">AI Restore <span style="opacity:.6">(browser)</span><small>free · best on a computer</small></button>
       <button class="${(!hf && !cloud && !ai) ? 'on' : ''}" data-e="fx">Instant Enhance<small>free · fast · on-device</small></button>
     </div>
-    ${hf ? `<div class="ai-note" style="margin-top:10px">Runs <b>GFPGAN</b> on Hugging Face's free servers — full-quality face restoration on <b>any phone, $0, no key</b>. Slower (30–90s) and the server naps when idle, so the first photo may take ~30s to wake it. Best on <b>faces &amp; people</b>.</div>` : ''}
+    ${hf ? `<div class="ai-note" style="margin-top:10px">Runs real AI models (<b>GFPGAN + Real-ESRGAN</b>, with a <b>CodeFormer</b> backup) on Hugging Face's free GPUs — <b>repair, restore, upscale &amp; depixelate</b> on <b>any phone, $0, no key</b>. Then it auto-<b>polishes</b> the result (sharpen + clarity). If one free server is asleep it falls through to a backup, so it can take 30–90s — the first photo may wait ~30s to wake a server. Shines on <b>faces &amp; people</b>.</div>` : ''}
     ${cloud ? `<div class="ai-note" style="margin-top:10px">Runs <b>Real-ESRGAN + GFPGAN</b> on a dedicated cloud GPU — fastest, highest quality, any device. One-time key setup (about 1–2¢ per photo). Tap <b>Restore</b> and it walks you through it.</div>` : ''}
     ${ai ? `<div class="ai-note" style="margin-top:10px">${hasWebGPU()
         ? 'Runs a real model <b>in your browser</b> on your GPU. Free, private, no upload. First run downloads it once.'
@@ -339,18 +339,24 @@ async function renderHF(it) {
   setChip('<span class="spin"></span> Connecting to free server…'); setProg(0.08);
   const url = await hf.hfRestore(it.src, {
     space: it.settings.hfSpace,
-    scale: it.settings.hfScale || 2,
-    onStatus: st => {
-      const label = st === 'connecting' ? 'waking the free server (can take ~30s)' : st === 'processing' ? 'restoring on GPU' : st;
+    scale: it.settings.hfScale || 4,
+    onStatus: (st, id, i, n) => {
+      const name = id ? id.split('/').pop() : '';
+      const backup = (n > 1 && i > 0) ? ` (backup ${i + 1}/${n})` : '';
+      const label = st === 'connecting'
+        ? `waking the free server${backup} — can take ~30s`
+        : st === 'processing'
+          ? `restoring on GPU${name ? ' · ' + name : ''}`
+          : st;
       setChip(`<span class="spin"></span> ${label}…`);
-      setProg(st === 'processing' ? 0.55 : 0.25);
+      setProg(st === 'processing' ? 0.55 : 0.22 + i * 0.05);
     },
   });
   setProg(0.85);
   let canvas = await urlToCanvas(url);
   const fin = finishingOf(it.settings);
   if (fin.denoise || fin.sharpen || fin.clarity || fin.brightness || fin.contrast || fin.saturation) {
-    setChip('<span class="spin"></span> Finishing…'); canvas = await finishPass(canvas, fin, null);
+    setChip('<span class="spin"></span> Polishing — sharpen &amp; depixelate…'); canvas = await finishPass(canvas, fin, null);
   }
   return canvas;
 }

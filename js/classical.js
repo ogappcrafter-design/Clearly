@@ -102,7 +102,7 @@ export async function processClassical(base, s, onStep) {
   await yield_();
   if (s.denoise > 0) { onStep && onStep('Reducing noise', 0.38); denoise(d, w, h, 2, s.denoise); await yield_(); }
   if (s.sharpen > 0) { onStep && onStep('Sharpening edges', 0.62); unsharp(d, w, h, s.sharpen / 100, 1.1); await yield_(); }
-  if (s.clarity > 0) { onStep && onStep('Adding clarity', 0.8); unsharp(d, w, h, s.clarity / 100 * 0.55, Math.max(5, Math.round(Math.min(w, h) / 160))); await yield_(); }
+  if (s.clarity > 0) { onStep && onStep('Adding clarity', 0.8); unsharp(d, w, h, s.clarity / 100 * 0.55, Math.max(5, Math.min(16, Math.round(Math.min(w, h) / 160)))); await yield_(); }
   if (s.brightness || s.contrast || s.saturation) { onStep && onStep('Grading color', 0.92); adjust(d, s); await yield_(); }
   ctx.putImageData(imgd, 0, 0);
   onStep && onStep('Done', 1);
@@ -118,7 +118,7 @@ export async function finishPass(base, s, onStep) {
   const imgd = ctx.getImageData(0, 0, w, h), d = imgd.data;
   if (s.denoise > 0) { onStep && onStep('Reducing noise', 0.3); denoise(d, w, h, 2, s.denoise); await yield_(); }
   if (s.sharpen > 0) { onStep && onStep('Sharpening', 0.55); unsharp(d, w, h, s.sharpen / 100, 1.1); await yield_(); }
-  if (s.clarity > 0) { onStep && onStep('Clarity', 0.75); unsharp(d, w, h, s.clarity / 100 * 0.55, Math.max(5, Math.round(Math.min(w, h) / 160))); await yield_(); }
+  if (s.clarity > 0) { onStep && onStep('Clarity', 0.75); unsharp(d, w, h, s.clarity / 100 * 0.55, Math.max(5, Math.min(16, Math.round(Math.min(w, h) / 160)))); await yield_(); }
   if (s.brightness || s.contrast || s.saturation) { onStep && onStep('Color', 0.9); adjust(d, s); }
   ctx.putImageData(imgd, 0, 0);
   return cv;
