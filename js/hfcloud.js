@@ -18,7 +18,16 @@ async function gradio() {
   return _mod;
 }
 
-/* ---- the fallback chain. Each entry knows how to build its own args. ---- */
+function spaceHost(space) {
+  if (/^https?:\/\//i.test(space)) return space.replace(/\/+$/, '');
+  return 'https://' + space.replace('/', '-').replace(/_/g, '-').toLowerCase() + '.hf.space';
+}
+
+/* ---- the fallback chain. Each entry knows how to build its own args. ----
+   We connect by the Space's DIRECT .hf.space host, NOT the "owner/name"
+   shorthand — the shorthand makes the client first phone huggingface.co, which
+   doesn't send CORS to a third-party page, so that lookup fails with
+   "Failed to fetch". The .hf.space host itself allows cross-origin. */
 function chain(userSpace, version, scale) {
   const sc = Math.max(1, Math.min(4, Number(scale) || 4));   // GFPGAN clamps at 4
   const list = [
@@ -31,9 +40,11 @@ function chain(userSpace, version, scale) {
     const known = list.find(e => e.id.toLowerCase() === u.toLowerCase());
     list.unshift(known ? { id: u, args: known.args } : { id: u, args: blob => [blob, version || 'v1.4', sc] });
   }
-  // de-dupe by id, keep order
+  // attach the direct host + de-dupe, keep order
   const seen = new Set();
-  return list.filter(e => { const k = e.id.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  return list
+    .map(e => ({ ...e, host: spaceHost(e.id) }))
+    .filter(e => { const k = e.host.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 function prepped(src, cap) {
@@ -48,25 +59,22 @@ function prepped(src, cap) {
 function canvasToBlob(canvas) {
   return new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.92));
 }
-function spaceHost(space) {
-  return 'https://' + space.replace('/', '-').replace(/_/g, '-').toLowerCase() + '.hf.space';
-}
-function extractUrl(out, space) {
+function extractUrl(out, host) {
   if (!out) return null;
   if (Array.isArray(out)) out = out[0];
   if (!out) return null;
-  if (typeof out === 'string') return out;                       // data: or full url
-  if (out.url) return out.url;                                   // gradio FileData
-  if (out.path) return spaceHost(space) + '/file=' + out.path;   // older gradio
-  if (out.name) return spaceHost(space) + '/file=' + out.name;
-  if (out.image) return extractUrl(out.image, space);            // nested
+  if (typeof out === 'string') return out;                     // data: or full url
+  if (out.url) return out.url;                                 // gradio FileData
+  if (out.path) return host + '/file=' + out.path;             // older gradio
+  if (out.name) return host + '/file=' + out.name;
+  if (out.image) return extractUrl(out.image, host);           // nested
   return null;
 }
 
-/* Call ONE space. Resolves to a usable image url, or throws. */
+/* Call ONE space by its direct .hf.space host. Resolves to an image url, or throws. */
 async function callSpace(entry, blob, Client, onStatus) {
   onStatus && onStatus('connecting', entry.id);
-  const app = await Client.connect(entry.id);
+  const app = await Client.connect(entry.host);
   const args = entry.args(blob);
   onStatus && onStatus('processing', entry.id);
 
@@ -82,7 +90,7 @@ async function callSpace(entry, blob, Client, onStatus) {
 
   const data = result && result.data;
   const out = Array.isArray(data) ? (data.find(Boolean) ?? data[0]) : data;
-  const url = extractUrl(out, entry.id);
+  const url = extractUrl(out, entry.host);
   if (!url) throw new Error('no_output');
   return url;
 }
