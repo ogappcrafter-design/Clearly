@@ -347,9 +347,11 @@ async function renderHF(it) {
         ? `waking the free server${backup} — can take ~30s`
         : st === 'processing'
           ? `restoring on GPU${name ? ' · ' + name : ''}`
-          : st;
+          : st === 'fetching'
+            ? 'downloading your restored photo'
+            : st;
       setChip(`<span class="spin"></span> ${label}…`);
-      setProg(st === 'processing' ? 0.55 : 0.22 + i * 0.05);
+      setProg(st === 'processing' ? 0.55 : st === 'fetching' ? 0.72 : 0.22 + i * 0.05);
     },
   });
   setProg(0.85);

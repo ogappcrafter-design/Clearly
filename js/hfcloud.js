@@ -87,8 +87,30 @@ async function callSpace(entry, blob, Client, onStatus) {
   return url;
 }
 
-/* Restore a source canvas via the free HF chain. Resolves to a same-origin
-   image URL (through our proxy) safe for canvas + download. */
+/* Turn a remote image URL into a canvas-safe, downloadable local blob: URL.
+   The browser fetches the bytes straight from Hugging Face — no host in the
+   middle (that's what kept us off any bandwidth cap). If the Space doesn't send
+   CORS headers we fall back to a same-origin /api/proxy when one exists. */
+async function resolveImage(url) {
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  try {
+    const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (r.ok) { const b = await r.blob(); if (b && b.size) return URL.createObjectURL(b); }
+  } catch (e) { /* CORS or network — try a proxy if the host has one */ }
+  // Same-origin proxy fallback (only works on a host that provides /api/*).
+  if (typeof location !== 'undefined' && /^https?:/.test(location.protocol)) {
+    const prox = '/api/proxy?url=' + encodeURIComponent(url);
+    try {
+      const r2 = await fetch(prox);
+      if (r2.ok) { const b2 = await r2.blob(); if (b2 && b2.size) return URL.createObjectURL(b2); }
+    } catch (e2) { /* no proxy here */ }
+  }
+  // Last resort: hand back the raw URL (display works even if canvas can't).
+  return url;
+}
+
+/* Restore a source canvas via the free HF chain. Resolves to a local, canvas-
+   safe image URL safe for the polish pass + download. */
 export async function hfRestore(sourceCanvas, { space, version = 'v1.4', scale = 4, cap = 1024, onStatus } = {}) {
   const { Client } = await gradio();
   const blob = await canvasToBlob(prepped(sourceCanvas, cap));
@@ -102,8 +124,8 @@ export async function hfRestore(sourceCanvas, { space, version = 'v1.4', scale =
         // surface which server + that we're falling through the chain
         onStatus && onStatus(st, id, i, entries.length);
       });
-      if (url.startsWith('data:')) return url;
-      return '/api/proxy?url=' + encodeURIComponent(url);
+      onStatus && onStatus('fetching', entry.id, i, entries.length);
+      return await resolveImage(url);
     } catch (e) {
       errs.push((entry.id.split('/').pop()) + ': ' + (e && e.message ? e.message : 'failed'));
       // try the next space in the chain
